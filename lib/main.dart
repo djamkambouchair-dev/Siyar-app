@@ -5,47 +5,91 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'theme.dart';
 
-void main() => runApp(const App());
+final mode = ValueNotifier(ThemeMode.light);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final p = await SharedPreferences.getInstance();
+  if (p.getBool('dark') ?? false) mode.value = ThemeMode.dark;
+  runApp(const App());
+}
 
 class App extends StatelessWidget {
   const App({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'سير أعلام النبلاء',
-        theme: appTheme(Brightness.light),
-        darkTheme: appTheme(Brightness.dark),
-        builder: (c, child) =>
-            Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: const Cover(),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: mode,
+        builder: (context, m, _) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'سير أعلام النبلاء',
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
+          themeMode: m,
+          builder: (c, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: const Cover(),
+        ),
       );
 }
 
 class Cover extends StatelessWidget {
   const Cover({super.key});
+
+  Widget line(String t, double size, Color color) => Text(t,
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: size, color: color, height: 1.6));
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: ink,
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('بسم الله الرحمن الرحيم',
-                    style: TextStyle(color: gold, fontSize: 24)),
-                const SizedBox(height: 32),
-                const Text('سير أعلام النبلاء',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white, fontSize: 40)),
-                const Text('للإمام الذهبي',
-                    style: TextStyle(color: Colors.white70, fontSize: 20)),
-                const SizedBox(height: 40),
-                FilledButton(
-                  onPressed: () => Navigator.pushReplacement(context,
-                      MaterialPageRoute(builder: (_) => const Home())),
-                  child: const Text('ابدأ القراءة'),
+        body: Container(
+          decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF166B50), Color(0xFF06231A)])),
+          child: SafeArea(
+            child: Container(
+              margin: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                border: Border.all(color: gold, width: 2),
+                borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(170), bottom: Radius.circular(24)),
+              ),
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(children: [
+                    line('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ', 28, gold),
+                    const SizedBox(height: 32),
+                    line('سِيَرُ\nأَعْلَامِ النُّبَلَاءِ', 46, Colors.white),
+                    line('للإمام شمس الدين الذهبي', 20, Colors.white70),
+                    const SizedBox(height: 32),
+                    line('رَحِمَهُ اللَّهُ تَعَالَى', 26, gold),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: gold,
+                          foregroundColor: green,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 42, vertical: 10)),
+                      onPressed: () => Navigator.pushReplacement(context,
+                          MaterialPageRoute(builder: (_) => const Home())),
+                      child: const Text('ابدأ القراءة',
+                          style: TextStyle(fontSize: 22, fontFamily: 'Amiri')),
+                    ),
+                    const SizedBox(height: 16),
+                    TextButton(
+                      onPressed: () => showAboutDialog(
+                          context: context,
+                          applicationName: 'سير أعلام النبلاء',
+                          applicationLegalese:
+                              'للإمام الذهبي.\nالنص الرقمي من مشروع OpenITI (نسخة المكتبة الشاملة) برخصة CC BY-NC-SA 4.0، بعد إزالة رموز التنسيق وتقسيمه. تطبيق مجاني بلا إعلانات.'),
+                      child: const Text('عن التطبيق',
+                          style: TextStyle(color: Colors.white70)),
+                    ),
+                  ]),
                 ),
-              ]),
+              ),
             ),
           ),
         ),
@@ -72,6 +116,22 @@ List decode(String s) {
   return d;
 }
 
+Widget card(IconData icon, String title, String? sub, VoidCallback onTap) =>
+    Card(
+      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: ListTile(
+        leading: Icon(icon, color: gold, size: 30),
+        title: Text(title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 21)),
+        subtitle: sub == null
+            ? null
+            : Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: onTap,
+      ),
+    );
+
 Future<List<int>> searchText(List<String> texts, String q) => Isolate.run(() => [
       for (var i = 0; i < texts.length; i++)
         if (norm(texts[i]).contains(q)) i
@@ -84,7 +144,7 @@ class _HomeState extends State<Home> {
   String q = '';
   Set<int>? hits;
   bool busy = false;
-  int tab = 0;
+  bool onlyFav = false;
 
   @override
   void initState() {
@@ -140,19 +200,26 @@ class _HomeState extends State<Home> {
     final list = all
         .where((e) =>
             (hits?.contains(e['id']) ?? (e['k'] as String).contains(needle)) &&
-            (tab == 0 || fav.contains('${e['id']}')))
+            (!onlyFav || fav.contains('${e['id']}')))
         .toList();
     final last = prefs?.getInt('last');
+    final today = all.isEmpty
+        ? 0
+        : DateTime.now().difference(DateTime(2026)).inDays.abs() % all.length;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(title: const Text('سير أعلام النبلاء'), actions: [
         IconButton(
-            tooltip: 'عن التطبيق',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () => showAboutDialog(
-                context: context,
-                applicationName: 'سير أعلام النبلاء',
-                applicationLegalese:
-                    'للإمام الذهبي.\nالنص الرقمي من مشروع OpenITI (نسخة المكتبة الشاملة) برخصة CC BY-NC-SA 4.0، بعد إزالة رموز التنسيق وتقسيمه. تطبيق مجاني بلا إعلانات.')),
+            tooltip: 'المفضلة',
+            icon: Icon(onlyFav ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: () => setState(() => onlyFav = !onlyFav)),
+        IconButton(
+            tooltip: 'الوضع الليلي',
+            icon: Icon(dark ? Icons.light_mode : Icons.dark_mode),
+            onPressed: () {
+              mode.value = dark ? ThemeMode.light : ThemeMode.dark;
+              prefs?.setBool('dark', !dark);
+            }),
       ]),
       body: all.isEmpty
           ? const Center(child: CircularProgressIndicator())
@@ -177,13 +244,14 @@ class _HomeState extends State<Home> {
                 ),
               ),
               if (busy) const LinearProgressIndicator(),
-              if (last != null && last < all.length && q.isEmpty)
-                ListTile(
-                  leading: const Icon(Icons.history, color: gold),
-                  title: Text('متابعة القراءة: ${all[last]['n']}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: () => openEntry(last),
-                ),
+              if (q.isEmpty && !onlyFav) ...[
+                card(Icons.wb_sunny, 'ترجمة اليوم', all[today]['n'],
+                    () => openEntry(today)),
+                if (last != null && last < all.length)
+                  card(Icons.history, 'متابعة القراءة', all[last]['n'],
+                      () => openEntry(last)),
+                const Divider(color: gold, indent: 14, endIndent: 14),
+              ],
               Expanded(
                 child: list.isEmpty
                     ? const Center(child: Text('لا توجد نتائج'))
@@ -200,31 +268,19 @@ class _HomeState extends State<Home> {
                                     padding: const EdgeInsets.fromLTRB(
                                         16, 16, 16, 4),
                                     child: Text(e['t'],
+                                        textAlign: TextAlign.center,
                                         style: TextStyle(
                                             fontSize: 22,
                                             color: Theme.of(c)
                                                 .colorScheme
                                                 .secondary)),
                                   ),
-                                ListTile(
-                                  leading: const Icon(Icons.diamond_outlined,
-                                      color: gold),
-                                  title: Text(e['n'],
-                                      style: const TextStyle(fontSize: 20)),
-                                  onTap: () => openEntry(e['id']),
-                                ),
+                                card(Icons.person, e['n'], null,
+                                    () => openEntry(e['id'])),
                               ]);
                         }),
               ),
             ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.layers), label: 'التراجم'),
-          NavigationDestination(icon: Icon(Icons.bookmark), label: 'المفضلة'),
-        ],
-      ),
     );
   }
 }
