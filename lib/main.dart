@@ -89,7 +89,7 @@ class Cover extends StatelessWidget {
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8)),
                           padding: const EdgeInsets.symmetric(vertical: 10)),
-                      onPressed: () => Navigator.pushReplacement(context,
+                      onPressed: () => Navigator.push(context,
                           MaterialPageRoute(builder: (_) => const Home())),
                       child: const Text('ابدأ القراءة',
                           style: TextStyle(fontSize: 22, fontFamily: 'Amiri')),
@@ -118,6 +118,100 @@ String norm(String s) => s
     .replaceAll(RegExp('[أإآ]'), 'ا')
     .replaceAll('ة', 'ه')
     .replaceAll('ى', 'ي');
+
+void showEntry(BuildContext context, List all, int id) {
+  SharedPreferences.getInstance().then((p) => p.setInt('last2', id));
+  Navigator.push(context,
+      MaterialPageRoute(builder: (_) => Reader(all: all, id: id)));
+}
+
+void showIndex(BuildContext context, List all) => Navigator.push(
+    context, MaterialPageRoute(builder: (_) => IndexPage(all: all)));
+
+Widget indexButton(BuildContext context, List all) => IconButton(
+    tooltip: 'الفهرس',
+    icon: const Icon(Icons.list_alt),
+    onPressed: () => showIndex(context, all));
+
+Widget heading(BuildContext c, String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(t,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              fontSize: 22, color: Theme.of(c).colorScheme.secondary)),
+    );
+
+Widget entries(List all, List list) => ListView.builder(
+      itemCount: list.length,
+      itemBuilder: (c, i) {
+        final e = list[i];
+        final head =
+            e['t'] != '' && (i == 0 || list[i - 1]['t'] != e['t']);
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (head) heading(c, e['t']),
+              card(Icons.person, e['n'], null,
+                  () => showEntry(c, all, e['id'])),
+            ]);
+      },
+    );
+
+class EntryList extends StatelessWidget {
+  const EntryList(
+      {super.key, required this.title, required this.all, required this.list});
+  final String title;
+  final List all, list;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+            leading: const BackButton(),
+            title: Text(title),
+            actions: [indexButton(context, all)]),
+        body: SafeArea(child: entries(all, list)),
+      );
+}
+
+class IndexPage extends StatelessWidget {
+  const IndexPage({super.key, required this.all});
+  final List all;
+  @override
+  Widget build(BuildContext context) {
+    final groups = <String, List>{};
+    for (final e in all) {
+      final t = e['t'] == '' ? 'تراجم' : e['t'];
+      groups.putIfAbsent('${e['v'] ?? 1}|$t', () => []).add(e);
+    }
+    final keys = groups.keys.toList();
+    return Scaffold(
+      appBar: AppBar(leading: const BackButton(), title: const Text('الفهرس')),
+      body: SafeArea(
+        child: ListView.builder(
+          itemCount: keys.length,
+          itemBuilder: (c, i) {
+            final k = keys[i].split('|');
+            final list = groups[keys[i]]!;
+            final head = i == 0 || keys[i - 1].split('|')[0] != k[0];
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (head) heading(c, 'المجلد ${k[0]}'),
+                  ListTile(
+                    title: Text(k[1], style: const TextStyle(fontSize: 20)),
+                    trailing: Text('${list.length}'),
+                    onTap: () => Navigator.push(
+                        c,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                EntryList(title: k[1], all: all, list: list))),
+                  ),
+                ]);
+          },
+        ),
+      ),
+    );
+  }
+}
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -187,7 +281,7 @@ class _HomeState extends State<Home> {
       setState(() {
         all = data;
         prefs = p;
-        fav = (p.getStringList('fav') ?? []).toSet();
+        fav = (p.getStringList('fav2') ?? []).toSet();
       });
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -209,19 +303,15 @@ class _HomeState extends State<Home> {
 
   void toggle(int id) {
     setState(() => fav.contains('$id') ? fav.remove('$id') : fav.add('$id'));
-    prefs?.setStringList('fav', fav.toList());
+    prefs?.setStringList('fav2', fav.toList());
   }
 
-  void openEntry(int id) {
-    prefs?.setInt('last', id);
-    Navigator.push(
-            context,
-            MaterialPageRoute(
-                builder: (_) => Reader(
-                    e: all[id],
-                    isFav: () => fav.contains('$id'),
-                    toggle: () => toggle(id))))
-        .then((_) => setState(() {}));
+  Future<void> openEntry(int id) async {
+    prefs?.setInt('last2', id);
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => Reader(all: all, id: id)));
+    if (!mounted) return;
+    setState(() => fav = (prefs?.getStringList('fav2') ?? []).toSet());
   }
 
   @override
@@ -232,13 +322,16 @@ class _HomeState extends State<Home> {
             (hits?.contains(e['id']) ?? (e['k'] as String).contains(needle)) &&
             (!onlyFav || fav.contains('${e['id']}')))
         .toList();
-    final last = prefs?.getInt('last');
+    final last = prefs?.getInt('last2');
     final today = all.isEmpty
         ? 0
         : DateTime.now().difference(DateTime(2026)).inDays.abs() % all.length;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(title: const Text('سير أعلام النبلاء'), actions: [
+      appBar: AppBar(
+          leading: const BackButton(),
+          title: const Text('سير أعلام النبلاء'), actions: [
+        indexButton(context, all),
         IconButton(
             tooltip: 'المفضلة',
             icon: Icon(onlyFav ? Icons.bookmark : Icons.bookmark_border),
@@ -288,55 +381,79 @@ class _HomeState extends State<Home> {
                 const Divider(color: gold, indent: 14, endIndent: 14),
               ],
               Expanded(
-                child: list.isEmpty
-                    ? const Center(child: Text('لا توجد نتائج'))
-                    : ListView.builder(
-                        itemCount: list.length,
-                        itemBuilder: (c, i) {
-                          final e = list[i];
-                          final head = i == 0 || list[i - 1]['t'] != e['t'];
-                          return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (head)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16, 16, 16, 4),
-                                    child: Text(e['t'],
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                            fontSize: 22,
-                                            color: Theme.of(c)
-                                                .colorScheme
-                                                .secondary)),
-                                  ),
-                                card(Icons.person, e['n'], null,
-                                    () => openEntry(e['id'])),
-                              ]);
-                        }),
+                child: q.isEmpty && !onlyFav
+                    ? volumes()
+                    : list.isEmpty
+                        ? const Center(child: Text('لا توجد نتائج'))
+                        : entries(all, list),
               ),
             ]),
+    );
+  }
+
+  Widget volumes() {
+    final byVol = <int, List>{};
+    for (final e in all) {
+      byVol.putIfAbsent(e['v'] ?? 1, () => []).add(e);
+    }
+    final keys = byVol.keys.toList()..sort();
+    return ListView.builder(
+      itemCount: keys.length,
+      itemBuilder: (c, i) {
+        final list = byVol[keys[i]]!;
+        final title = 'المجلد ${keys[i]}';
+        return card(
+            Icons.menu_book,
+            title,
+            'عدد العناوين: ${list.length}',
+            () => Navigator.push(
+                c,
+                MaterialPageRoute(
+                    builder: (_) =>
+                        EntryList(title: title, all: all, list: list))));
+      },
     );
   }
 }
 
 class Reader extends StatefulWidget {
-  const Reader(
-      {super.key, required this.e, required this.isFav, required this.toggle});
-  final Map e;
-  final bool Function() isFav;
-  final void Function() toggle;
+  const Reader({super.key, required this.all, required this.id});
+  final List all;
+  final int id;
   @override
   State<Reader> createState() => _ReaderState();
 }
 
 class _ReaderState extends State<Reader> {
   double size = 22;
+  bool saved = false;
+  Map get e => widget.all[widget.id];
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (!mounted) return;
+      setState(() => saved =
+          (p.getStringList('fav2') ?? []).contains('${widget.id}'));
+    });
+  }
+
+  Future<void> toggle() async {
+    final p = await SharedPreferences.getInstance();
+    final f = (p.getStringList('fav2') ?? []).toSet();
+    final id = '${widget.id}';
+    f.contains(id) ? f.remove(id) : f.add(id);
+    await p.setStringList('fav2', f.toList());
+    if (mounted) setState(() => saved = f.contains(id));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final parts = (widget.e['x'] as String).split('\n');
+    final parts = (e['x'] as String).split('\n');
     return Scaffold(
-      appBar: AppBar(actions: [
+      appBar: AppBar(leading: const BackButton(), actions: [
+        indexButton(context, widget.all),
         IconButton(
             tooltip: 'تصغير الخط',
             icon: const Icon(Icons.text_decrease),
@@ -349,11 +466,8 @@ class _ReaderState extends State<Reader> {
                 setState(() => size = (size + 2).clamp(16, 36).toDouble())),
         IconButton(
             tooltip: 'المفضلة',
-            icon: Icon(widget.isFav() ? Icons.bookmark : Icons.bookmark_border),
-            onPressed: () {
-              widget.toggle();
-              setState(() {});
-            }),
+            icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: toggle),
       ]),
       body: SafeArea(
         child: ListView.builder(
@@ -361,7 +475,7 @@ class _ReaderState extends State<Reader> {
           itemCount: parts.length + 1,
           itemBuilder: (c, i) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(i == 0 ? widget.e['n'] : parts[i - 1],
+            child: Text(i == 0 ? e['n'] : parts[i - 1],
                 textAlign: i == 0 ? TextAlign.center : TextAlign.justify,
                 style: TextStyle(
                     fontSize: i == 0 ? size + 4 : size,
