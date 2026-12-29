@@ -20,9 +20,10 @@ jobs:
       - run: flutter create --platforms=android --org com.jambou --project-name siyar .
       - run: rm -rf test
       - run: mkdir -p assets/fonts && curl -fL -o assets/fonts/Amiri-Regular.ttf https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf
+      - run: python3 tools/import.py
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" build/app/outputs/flutter-apk/app-release.apk --title "Siyar build ${{ github.run_number }}" --notes "Test APK"
+        run: gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" build/app/outputs/flutter-apk/app-release.apk --title "Siyar ${{ github.run_number }}" --notes "نص الكتاب من OpenITI برخصة CC BY-NC-SA 4.0"
