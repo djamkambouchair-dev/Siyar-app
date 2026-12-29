@@ -21,30 +21,50 @@ def clean(s):
 
 def parse(raw):
     raw = raw.split("#META#Header#End#")[-1]
-    out, cur, group, vol = [], None, "", 1
+    out, pending = [], []          # pending: تراجم لم يعرف مجلدها بعد
+    cur, group, vol = None, "", 1
 
     def close():
-        if cur:
-            x = "\n".join(filter(None, map(clean, cur["p"])))
-            if x:
-                out.append({"id": len(out), "t": cur["t"], "n": cur["n"], "x": x})
+        if not cur:
+            return
+        lines = [c for c in (clean(p).replace("*", "").strip() for p in cur["p"]) if c]
+        name = cur["n"]
+        # عنوان فيه رقم فقط: الاسم في أول سطر
+        if re.fullmatch(r"[\d\s\-–.]*", name) and lines:
+            name = (name + " " + lines[0][:90]).strip()
+        if lines:
+            e = {"id": len(out), "t": cur["t"], "n": name[:120], "x": "\n".join(lines), "v": cur["v"]}
+            out.append(e)
+            if e["v"] is None:
+                pending.append(e)
 
     for line in raw.splitlines():
-        m = re.search(r"PageV(\d+)P", line)
         if line.startswith("###"):
             close()
-            title = clean(line.lstrip("# |$"))
-            if "الطبقة" in title:
-                group = title
-            cur = {"t": group or f"المجلد {vol}", "n": title[:120] or "مقدمة", "p": []}
+            # مقدمات المحققين والفهارس معلّمة بـ PARATEXT أو EDITOR
+            if "PARATEXT" in line or "EDITOR" in line:
+                cur = None
+            else:
+                title = clean(line.lstrip("# |$")).replace("*", "").strip()
+                if "الطبقة" in title:
+                    group = title
+                cur = {"t": group, "n": title or "مقدمة", "p": [], "v": None}
         elif cur:
             if line.startswith("~~") and cur["p"]:
                 cur["p"][-1] += " " + line[2:]
             elif line.startswith("#"):
                 cur["p"].append(line[1:])
-        if m:
-            vol = int(m.group(1))
+        # رمز الصفحة يأتي في نهايتها، فيحدد مجلد ما قبله
+        for m in re.finditer(r"PageV(\d+)P", line):
+            vol = int(m.group(1)) or vol
+            if cur and cur["v"] is None:
+                cur["v"] = vol
+            for e in pending:
+                e["v"] = vol
+            pending.clear()
     close()
+    for e in pending:
+        e["v"] = vol
     return out
 
 if __name__ == "__main__":
