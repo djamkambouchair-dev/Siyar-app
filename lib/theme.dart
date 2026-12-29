@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
-const ink = Color(0xFF14263D);
-const rubric = Color(0xFFA4222F);
-const gold = Color(0xFFA8842C);
+const green = Color(0xFF0F4D3A);
+const gold = Color(0xFFD4AF37);
 
 ThemeData appTheme(Brightness b) {
   final dark = b == Brightness.dark;
@@ -10,15 +9,17 @@ ThemeData appTheme(Brightness b) {
     useMaterial3: true,
     brightness: b,
     fontFamily: 'Amiri',
-    colorScheme: ColorScheme.fromSeed(seedColor: ink, brightness: b)
-        .copyWith(secondary: dark ? const Color(0xFFEE8089) : rubric),
+    colorScheme: ColorScheme.fromSeed(seedColor: green, brightness: b)
+        .copyWith(secondary: dark ? gold : green),
     scaffoldBackgroundColor:
-        dark ? const Color(0xFF111D2C) : const Color(0xFFF8FAFB),
+        dark ? const Color(0xFF0B1A15) : const Color(0xFFFBF7EC),
+    cardTheme: CardThemeData(
+      color: dark ? const Color(0xFF14291F) : const Color(0xFFEFF5F1),
+      elevation: 2,
+    ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: ink,
-      foregroundColor: Color(0xFFF4EFE0),
-      centerTitle: true,
-      shape: Border(bottom: BorderSide(color: gold, width: 3)),
+      backgroundColor: green,
+      foregroundColor: Colors.white,
     ),
   );
 }
