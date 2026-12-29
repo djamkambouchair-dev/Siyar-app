@@ -39,56 +39,73 @@ class Cover extends StatelessWidget {
       textAlign: TextAlign.center,
       style: TextStyle(fontSize: size, color: color, height: 1.6));
 
+  // نجمة ثمانية من مربعين متقاطعين
+  Widget star() {
+    Widget square(double angle) => Transform.rotate(
+        angle: angle,
+        child: Container(
+            width: 74,
+            height: 74,
+            decoration:
+                BoxDecoration(border: Border.all(color: gold, width: 2))));
+    return SizedBox(
+        height: 120,
+        child: Stack(alignment: Alignment.center, children: [
+          square(0),
+          square(0.785398),
+          const Icon(Icons.menu_book, color: gold, size: 36),
+        ]));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: Container(
+          width: double.infinity,
           decoration: const BoxDecoration(
               gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [Color(0xFF166B50), Color(0xFF06231A)])),
           child: SafeArea(
-            child: Container(
-              margin: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                border: Border.all(color: gold, width: 2),
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(170), bottom: Radius.circular(24)),
-              ),
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(children: [
-                    line('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ', 28, gold),
-                    const SizedBox(height: 32),
-                    line('سِيَرُ\nأَعْلَامِ النُّبَلَاءِ', 46, Colors.white),
-                    line('للإمام شمس الدين الذهبي', 20, Colors.white70),
-                    const SizedBox(height: 32),
-                    line('رَحِمَهُ اللَّهُ تَعَالَى', 26, gold),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                          backgroundColor: gold,
-                          foregroundColor: green,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 42, vertical: 10)),
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(28),
+                child: Column(children: [
+                  line('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ', 26, gold),
+                  const SizedBox(height: 28),
+                  star(),
+                  const SizedBox(height: 28),
+                  const Divider(color: gold, thickness: 1.5),
+                  line('سِيَرُ أَعْلَامِ النُّبَلَاءِ', 36, Colors.white),
+                  line('للإمام شمس الدين الذهبي', 20, Colors.white70),
+                  const Divider(color: gold, thickness: 1.5),
+                  const SizedBox(height: 40),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                          foregroundColor: gold,
+                          side: const BorderSide(color: gold, width: 1.5),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                          padding: const EdgeInsets.symmetric(vertical: 10)),
                       onPressed: () => Navigator.pushReplacement(context,
                           MaterialPageRoute(builder: (_) => const Home())),
                       child: const Text('ابدأ القراءة',
                           style: TextStyle(fontSize: 22, fontFamily: 'Amiri')),
                     ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => showAboutDialog(
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: () => showAboutDialog(
                           context: context,
                           applicationName: 'سير أعلام النبلاء',
                           applicationLegalese:
                               'للإمام الذهبي.\nالنص الرقمي من مشروع OpenITI (نسخة المكتبة الشاملة) برخصة CC BY-NC-SA 4.0، بعد إزالة رموز التنسيق وتقسيمه. تطبيق مجاني بلا إعلانات.'),
-                      child: const Text('عن التطبيق',
-                          style: TextStyle(color: Colors.white70)),
-                    ),
-                  ]),
-                ),
+                    child: const Text('عن التطبيق',
+                        style: TextStyle(color: Colors.white70)),
+                  ),
+                ]),
               ),
             ),
           ),
@@ -132,6 +149,9 @@ Widget card(IconData icon, String title, String? sub, VoidCallback onTap) =>
       ),
     );
 
+// دالة مستقلة حتى لا تنتقل حالة الشاشة إلى الـ Isolate
+Future<List> decodeInBackground(String raw) => Isolate.run(() => decode(raw));
+
 Future<List<int>> searchText(List<String> texts, String q) => Isolate.run(() => [
       for (var i = 0; i < texts.length; i++)
         if (norm(texts[i]).contains(q)) i
@@ -152,16 +172,26 @@ class _HomeState extends State<Home> {
     load();
   }
 
+  String? error;
+
   Future<void> load() async {
-    final raw = await rootBundle.loadString('assets/data/siyar.json');
-    final data = await Isolate.run(() => decode(raw));
-    final p = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      all = data;
-      prefs = p;
-      fav = (p.getStringList('fav') ?? []).toSet();
-    });
+    try {
+      final raw = await rootBundle.loadString('assets/data/siyar.json');
+      final data = await decodeInBackground(raw);
+      // ملف التجربة لا يحتوي على id
+      for (var i = 0; i < data.length; i++) {
+        data[i]['id'] = i;
+      }
+      final p = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() {
+        all = data;
+        prefs = p;
+        fav = (p.getStringList('fav') ?? []).toSet();
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
   }
 
   Future<void> deep() async {
@@ -222,7 +252,12 @@ class _HomeState extends State<Home> {
             }),
       ]),
       body: all.isEmpty
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('تعذر تحميل الكتاب\n$error')))
           : Column(children: [
               Padding(
                 padding: const EdgeInsets.all(12),
